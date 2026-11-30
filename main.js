@@ -105,6 +105,7 @@ function buildTray(){
   const menu = () => Menu.buildFromTemplate([
     { label: '대화 열기', click: () => showChat() },
     { label: '오피스 열기', click: () => openOffice('home') },
+    { label: '간식 주문 (위펀)', click: () => openSnack() },
     { type: 'separator' },
     { label: '대화창을 최소화하면', submenu: [{ label: '화면 아래 말풍선으로 (추천)', type: 'radio', checked: minPref() === 'bubble', click: () => setMinPref('bubble') }, { label: '작업 표시줄로', type: 'radio', checked: minPref() === 'taskbar', click: () => setMinPref('taskbar') }] },
     { label: '컴퓨터를 켜면 자동 실행', type: 'checkbox', checked: autoStart(), click: i => { app.setLoginItemSettings({ openAtLogin: i.checked, args: ['--hidden'] }); } },
@@ -303,3 +304,28 @@ ipcMain.handle('lx:copyFiles', (_e, token) => new Promise(res => { const files =
   const enc = Buffer.from(ps, 'utf16le').toString('base64');
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, timeout: 12000 }, (err, out) => {
     const n = parseInt(String(out || '').trim(), 10) || 0; res({ ok: !err && n > 0, n, why: err ? 'ps' : n ? '' : 'empty' }); }); }));
+
+/* 1.0.10 · 간식 주문 — 위펀(snack24h.com) 관리자 페이지를 프로그램 안 별도 창으로 (의견함 요청 · 대표님 12/01)
+   오피스 화면 안에 끼워 넣으면 로그인이 넘어오지 않고 Google 로그인이 막힘(12/01 시험) → 위펀 전용 창 · 로그인은 이 창에 따로 기억(persist:wefun)
+   위펀 창에는 프로그램 다리(lxDesk)를 주지 않음 — 바깥 사이트가 프로그램 기능을 쓰지 못하게 */
+const SNACK_URL = 'https://www.snack24h.com/pc/admin/home';
+let snackWin = null;
+function snackSes(){ const { session } = require('electron'); const ses = session.fromPartition('persist:wefun');
+  if(!ses.__lxUa){ ses.__lxUa = 1; try { ses.setUserAgent(app.userAgentFallback.replace(/\s(Electron|luciferin[-\w]*)\/\S+/gi, '')); } catch(_){} }   // Google 로그인이 '안전하지 않은 앱'으로 막지 않게 보통 크롬과 같은 이름으로
+  return ses; }
+function snackPrefs(){ return { session: snackSes(), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }; }
+function snackGuard(w){
+  w.webContents.setWindowOpenHandler(({ url }) => /^https:/.test(url) ? { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, icon: ICON, autoHideMenuBar: true, webPreferences: snackPrefs() } } : { action: 'deny' });   // 로그인 · 결제 팝업은 같은 창 묶음 안에서
+  w.webContents.on('did-create-window', c => snackGuard(c));
+  w.webContents.on('will-navigate', (e, url) => { if(!/^https:/.test(url)){ e.preventDefault(); } });
+  w.webContents.on('page-title-updated', e => e.preventDefault()); }
+function openSnack(){
+  if(snackWin && !snackWin.isDestroyed()){ if(snackWin.isMinimized()) snackWin.restore(); snackWin.show(); snackWin.focus(); return; }
+  const s = loadState(), b = onScreen(s.snack) ? s.snack : { width: 1280, height: 860 };
+  snackWin = new BrowserWindow({ ...b, minWidth: 900, minHeight: 600, title: '간식 주문 · 위펀', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, webPreferences: snackPrefs() });
+  if(s.snackMax) snackWin.maximize();
+  snackWin.loadURL(SNACK_URL);
+  snackWin.on('closed', () => { snackWin = null; });
+  keep('snack', snackWin); snackGuard(snackWin);
+}
+ipcMain.on('lx:openSnack', () => openSnack());
