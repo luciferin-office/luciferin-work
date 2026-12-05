@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 
 const BASE = 'https://crm.luciferin.kr';
+const CHAT = '/chat';   /* 1.0.11 · 대화 전용 작은 화면(오피스 전체를 띄우지 않음). 없으면 사이트가 오피스 화면을 대신 줌 */
 const HOST = 'crm.luciferin.kr';
 const ICON = path.join(__dirname, 'build', 'icon.png');
 const TRAY = path.join(__dirname, 'build', 'tray.png');
@@ -51,8 +52,8 @@ function showChat(){
   const b = chatBounds(chatMode());
   chatWin = new BrowserWindow({ ...b, minWidth: 360, minHeight: 480, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
   if(s.chatMax) chatWin.maximize();
-  chatWin.loadURL(BASE + '/#chatapp');
-  chatWin.once('ready-to-show', () => { if(!process.argv.includes('--hidden')) chatWin.show(); });
+  chatWin.loadURL(BASE + CHAT + '#chatapp');
+  chatWin.once('ready-to-show', () => { if(!process.argv.includes('--hidden')) chatWin.show(); warmSoon(5000); });
   chatWin.on('close', e => { if(!quitting){ e.preventDefault(); chatWin.hide(); } });   // 닫아도 꺼지지 않고 시계 옆 아이콘으로
   chatWin.on('focus', () => chatWin.flashFrame(false));
   keep('chat', chatWin); guard(chatWin);
@@ -128,13 +129,31 @@ function roomBounds(){ const s = loadState(), n = [...rooms.values()].filter(r =
   let b = onScreen(s.room) ? { ...s.room } : null;
   if(!b){ const c = chatWin && !chatWin.isDestroyed() ? chatWin.getBounds() : null; b = { width: ROOM_SZ.width, height: Math.min(ROOM_SZ.height, a.height - 40), x: c ? c.x - ROOM_SZ.width - 12 : a.x + a.width - ROOM_SZ.width * 2 - 40, y: c ? c.y : a.y + Math.max(20, Math.round((a.height - ROOM_SZ.height) / 2)) }; }
   b.x -= n * 28; b.y += n * 28; if(b.x < a.x) b.x = a.x + 8 + n * 28; if(b.y + b.height > a.y + a.height) b.y = a.y + 8 + n * 12; return b; }
+/* 1.0.11 · 방 창 미리 띄워 두기 — 보이지 않는 방 창 하나를 미리 불러 두었다가, 방을 누르면 그 창에 방만 바꿔 바로 보여 줌.
+   쓴 뒤에는 몇 초 뒤 새 예비 창을 다시 만듦. 예비 창이 아직 덜 불러졌으면 예전처럼 새 창을 엶 */
+let warm = null;
+function warmMake(){ if(quitting || (warm && !warm.isDestroyed())) return;
+  const w = new BrowserWindow({ ...roomBounds(), minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, skipTaskbar: true, webPreferences: webPrefs() });
+  w.__ok = false; w.loadURL(BASE + CHAT + '#chatapp?solo=__warm');
+  w.webContents.once('did-finish-load', () => { setTimeout(() => { w.__ok = true; }, 1500); });
+  w.webContents.on('render-process-gone', () => { try { w.destroy(); } catch(_){} });
+  w.on('closed', () => { if(warm === w) warm = null; });
+  guard(w); warm = w; }
+function warmSoon(ms){ clearTimeout(warmSoon.t); warmSoon.t = setTimeout(warmMake, ms || 4000); }
+function warmTake(){ const w = warm; if(!w || w.isDestroyed() || !w.__ok || w.webContents.isLoading()) return null; warm = null; return w; }
 function openRoom(k){ k = String(k || ''); if(!k || k === '__none') return null; let R = rooms.get(k);
   if(R && !R.win.isDestroyed()){ R.mode = 'open'; bubSync(); if(R.win.isMinimized()) R.win.restore(); R.win.show(); R.win.focus(); return R.win; }
   if(rooms.size >= ROOM_MAX){ const old = [...rooms.values()].sort((a, b) => (a.mode === 'open') - (b.mode === 'open') || a.at - b.at)[0]; try { old.win.close(); } catch(_){} }
-  const win = new BrowserWindow({ ...roomBounds(), minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
-  R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
-  win.loadURL(BASE + '/#chatapp?solo=' + encodeURIComponent(k));
-  win.once('ready-to-show', () => { win.show(); win.focus(); });
+  const rb = roomBounds(), url = BASE + CHAT + '#chatapp?solo=' + encodeURIComponent(k); let win = warmTake();
+  if(win){ win.setBounds(rb); win.setSkipTaskbar(false);
+    R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
+    win.webContents.executeJavaScript(`window.lxRoomSet ? window.lxRoomSet(${JSON.stringify(k)}) : false`).then(ok => { if(!ok) win.loadURL(url); }, () => win.loadURL(url));
+    win.show(); win.focus(); }
+  else { win = new BrowserWindow({ ...rb, minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
+    R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
+    win.loadURL(url);
+    win.once('ready-to-show', () => { win.show(); win.focus(); }); }
+  warmSoon(3000);
   win.on('focus', () => { R.at = Date.now(); win.flashFrame(false); try { win.setOverlayIcon(null, ''); } catch(_){} });
   win.on('minimize', () => { if(R.mode === 'tb' || minPref() === 'taskbar'){ R.mode = 'tb'; bubSync(); return; } R.mode = 'bub'; R.bat = Date.now(); win.hide(); bubSync(); });
   win.on('restore', () => { if(R.mode !== 'bub'){ R.mode = 'open'; bubSync(); } });
