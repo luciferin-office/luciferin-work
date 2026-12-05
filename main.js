@@ -135,7 +135,11 @@ let warm = null;
 function warmMake(){ if(quitting || (warm && !warm.isDestroyed())) return;
   const w = new BrowserWindow({ ...roomBounds(), minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, skipTaskbar: true, webPreferences: webPrefs() });
   w.__ok = false; w.loadURL(BASE + CHAT + '#chatapp?solo=__warm');
-  w.webContents.once('did-finish-load', () => { setTimeout(() => { w.__ok = true; }, 1500); });
+  /* 1.0.13 · 까만 화면 막기 — 한 번도 화면에 나온 적 없는 창은 처음 보일 때 Windows가 그림을 받기 전 잠깐 까맣게 칠함.
+     그래서 예비 창을 미리 '투명(0%) · 클릭은 통과 · 작업 표시줄 · Alt+Tab에 안 보임'으로 띄워 그림을 한 번 그려 둠 → 쓸 때 투명만 풀면 바로 그려진 화면이 보임 */
+  w.webContents.once('did-finish-load', () => { if(w.isDestroyed()) return;
+    try { w.setOpacity(0); w.setIgnoreMouseEvents(true); w.setFocusable(false); w.showInactive(); } catch(_){}
+    setTimeout(() => { w.__ok = true; }, 1500); });
   w.webContents.on('render-process-gone', () => { try { w.destroy(); } catch(_){} });
   w.on('closed', () => { if(warm === w) warm = null; });
   guard(w); warm = w; }
@@ -145,10 +149,14 @@ function openRoom(k){ k = String(k || ''); if(!k || k === '__none') return null;
   if(R && !R.win.isDestroyed()){ R.mode = 'open'; bubSync(); if(R.win.isMinimized()) R.win.restore(); R.win.show(); R.win.focus(); return R.win; }
   if(rooms.size >= ROOM_MAX){ const old = [...rooms.values()].sort((a, b) => (a.mode === 'open') - (b.mode === 'open') || a.at - b.at)[0]; try { old.win.close(); } catch(_){} }
   const rb = roomBounds(), url = BASE + CHAT + '#chatapp?solo=' + encodeURIComponent(k); let win = warmTake();
-  if(win){ win.setBounds(rb); win.setSkipTaskbar(false);
+  if(win){ try { win.setIgnoreMouseEvents(false); win.setFocusable(true); } catch(_){}
+    const cb = win.getBounds(); if(cb.width === rb.width && cb.height === rb.height) win.setPosition(rb.x, rb.y); else win.setBounds(rb);
+    win.setSkipTaskbar(false);
     R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
-    win.show(); win.focus();   /* 1.0.12 · 창부터 띄우고(방 이름 판이 바로 보임) 그다음 방을 넣음 */
-    win.webContents.executeJavaScript(`window.lxRoomSet ? window.lxRoomSet(${JSON.stringify(k)}) : false`).then(ok => { if(!ok) win.loadURL(url); }, () => win.loadURL(url)); }
+    /* 1.0.13 · 방 이름 판을 먼저 넣고(1ms) 투명을 풂 → 이미 그려 둔 창이라 까만 순간 없이 방 이름 판이 바로 보임 · 늦어도 0.12초 안에 보임 */
+    let vis = false; const reveal = () => { if(vis || win.isDestroyed()) return; vis = true; win.setOpacity(1); win.show(); win.focus(); };
+    win.webContents.executeJavaScript(`window.lxRoomSet ? window.lxRoomSet(${JSON.stringify(k)}) : false`).then(ok => { if(!ok) win.loadURL(url); reveal(); }, () => { win.loadURL(url); reveal(); });
+    setTimeout(reveal, 120); }
   else { win = new BrowserWindow({ ...rb, minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
     R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
     win.loadURL(url);
