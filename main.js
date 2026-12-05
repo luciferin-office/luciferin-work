@@ -53,7 +53,7 @@ function showChat(){
   chatWin = new BrowserWindow({ ...b, minWidth: 360, minHeight: 480, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
   if(s.chatMax) chatWin.maximize();
   chatWin.loadURL(BASE + CHAT + '#chatapp');
-  chatWin.once('ready-to-show', () => { if(!process.argv.includes('--hidden')) chatWin.show(); warmSoon(5000); });
+  chatWin.once('ready-to-show', () => { if(!process.argv.includes('--hidden')) chatWin.show(); warmSoon(2500); });
   chatWin.on('close', e => { if(!quitting){ e.preventDefault(); chatWin.hide(); } });   // 닫아도 꺼지지 않고 시계 옆 아이콘으로
   chatWin.on('focus', () => chatWin.flashFrame(false));
   keep('chat', chatWin); guard(chatWin);
@@ -147,13 +147,13 @@ function openRoom(k){ k = String(k || ''); if(!k || k === '__none') return null;
   const rb = roomBounds(), url = BASE + CHAT + '#chatapp?solo=' + encodeURIComponent(k); let win = warmTake();
   if(win){ win.setBounds(rb); win.setSkipTaskbar(false);
     R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
-    win.webContents.executeJavaScript(`window.lxRoomSet ? window.lxRoomSet(${JSON.stringify(k)}) : false`).then(ok => { if(!ok) win.loadURL(url); }, () => win.loadURL(url));
-    win.show(); win.focus(); }
+    win.show(); win.focus();   /* 1.0.12 · 창부터 띄우고(방 이름 판이 바로 보임) 그다음 방을 넣음 */
+    win.webContents.executeJavaScript(`window.lxRoomSet ? window.lxRoomSet(${JSON.stringify(k)}) : false`).then(ok => { if(!ok) win.loadURL(url); }, () => win.loadURL(url)); }
   else { win = new BrowserWindow({ ...rb, minWidth: 340, minHeight: 420, title: '루시페린 워크', icon: ICON, backgroundColor: '#ffffff', autoHideMenuBar: true, show: false, webPreferences: webPrefs() });
     R = { k, win, name: '', ini: '', un: 0, last: null, mode: 'open', at: Date.now(), bat: 0 }; rooms.set(k, R);
     win.loadURL(url);
-    win.once('ready-to-show', () => { win.show(); win.focus(); }); }
-  warmSoon(3000);
+    win.show(); win.focus(); }   /* 1.0.12 · 예비 창이 아직이면 다 불러올 때까지 기다리지 않고 창부터 띄움(여는 중 화면이 보임) */
+  warmSoon(1500);
   win.on('focus', () => { R.at = Date.now(); win.flashFrame(false); try { win.setOverlayIcon(null, ''); } catch(_){} });
   win.on('minimize', () => { if(R.mode === 'tb' || minPref() === 'taskbar'){ R.mode = 'tb'; bubSync(); return; } R.mode = 'bub'; R.bat = Date.now(); win.hide(); bubSync(); });
   win.on('restore', () => { if(R.mode !== 'bub'){ R.mode = 'open'; bubSync(); } });
