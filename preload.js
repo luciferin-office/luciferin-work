@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('lxDesk', {
   notify: o => { if(!solo) ipcRenderer.send('lx:notify', { title: String(o?.title || ''), body: String(o?.body || ''), room: String(o?.room || ''), silent: !!o?.silent }); },
   openOffice: v => ipcRenderer.send('lx:openOffice', String(v || 'home')),
   openChat: () => ipcRenderer.send('lx:openChat'),
+  ...(solo ? {} : { recList: () => ipcRenderer.invoke('lx:recList'), recRead: p => ipcRenderer.invoke('lx:recRead', String(p || '')), recDone: (p, s, t) => ipcRenderer.invoke('lx:recDone', String(p || ''), Number(s) || 0, Number(t) || 0) }),   /* 1.0.14 · 통화 녹취 */
   openSnack: () => ipcRenderer.send('lx:openSnack'),   /* 1.0.10 · 간식 주문(위펀) 창 */
   size: m => ipcRenderer.send('lx:chatSize', m === 'big' ? 'big' : 'small'),
   mode: () => { try { return ipcRenderer.sendSync('lx:chatMode'); } catch(_){ return 'small'; } },

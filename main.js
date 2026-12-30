@@ -356,3 +356,21 @@ function openSnack(){
   keep('snack', snackWin); snackGuard(snackWin);
 }
 ipcMain.on('lx:openSnack', () => openSnack());
+
+/* 1.0.14 · 통화 녹취 — 바탕화면의 '루시페린녹취' 폴더 안 음성 파일만 화면(대화 목록 창)에 건넴. 다른 폴더 · 다른 파일은 줄 수 없음 · 원본은 읽기만
+   · 최근 90일 · 크기가 두 번 같고(20초 넘게 안 바뀜) 60MB 이하인 것만 · 올린 것은 rec_done.json 에 기억 */
+const REC_EXT = /\.(mp3|wav|m4a|aac|ogg|wma|amr)$/i, REC_MAX = 60 * 1048576, REC_DONE = path.join(app.getPath('userData'), 'rec_done.json');
+const recRoot = () => path.join(app.getPath('desktop'), '루시페린녹취');
+const recMine = e => !!(chatWin && !chatWin.isDestroyed() && e.sender === chatWin.webContents && isOurs(e.senderFrame ? e.senderFrame.url : ''));
+const recKey = (p, size, mtime) => p + '|' + size + '|' + mtime;
+let recSet = null, recSeen = new Map();
+const recLoadDone = () => { if(!recSet){ try { recSet = new Set(JSON.parse(fs.readFileSync(REC_DONE, 'utf8'))); } catch(_){ recSet = new Set(); } } return recSet; };
+ipcMain.handle('lx:recList', async e => { if(!recMine(e)) return []; const root = recRoot(), done = recLoadDone(), now = Date.now(), out = [], seen = new Map();
+  const walk = async (d, dep) => { let L = []; try { L = await fs.promises.readdir(d, { withFileTypes: true }); } catch(_){ return; }
+    for(const x of L){ const f = path.join(d, x.name); if(x.isDirectory()){ if(dep < 3) await walk(f, dep + 1); continue; } if(!x.isFile() || !REC_EXT.test(x.name)) continue;
+      try { const s = await fs.promises.stat(f), p = path.relative(root, f), k = recKey(p, s.size, Math.floor(s.mtimeMs)); if(done.has(k) || s.size < 1024 || s.size > REC_MAX || now - s.mtimeMs > 90 * 864e5) continue;
+        seen.set(k, 1); if(now - s.mtimeMs > 20e3 && recSeen.has(k)) out.push({ p, size: s.size, mtime: Math.floor(s.mtimeMs) }); } catch(_){} } };
+  await walk(root, 0); recSeen = seen; return out.sort((a, b) => b.mtime - a.mtime).slice(0, 200); });
+ipcMain.handle('lx:recRead', async (e, p) => { if(!recMine(e) || !REC_EXT.test(String(p || ''))) return null;
+  try { const root = await fs.promises.realpath(recRoot()), f = await fs.promises.realpath(path.join(root, String(p))); if(!f.startsWith(root + path.sep)) return null; const s = await fs.promises.stat(f); if(!s.isFile() || s.size > REC_MAX) return null; return await fs.promises.readFile(f); } catch(_){ return null; } });
+ipcMain.handle('lx:recDone', async (e, p, size, mtime) => { if(!recMine(e)) return false; const d = recLoadDone(); d.add(recKey(String(p), Number(size), Number(mtime))); try { await fs.promises.writeFile(REC_DONE, JSON.stringify([...d].slice(-60000))); } catch(_){} return true; });
