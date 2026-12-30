@@ -282,7 +282,12 @@ app.on('second-instance', () => showChat());
 screen && app.on('ready', () => { try { screen.on('display-removed', () => { if(bubWin && !bubWin.isDestroyed()){ const p = bubPos(); bubWin.setBounds({ x: p.x, y: p.y, width: BUB_W, height: BUB_H }); } }); } catch(_){} });
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', e => { /* 시계 옆 아이콘으로 계속 켜 둠 */ });
+let winPicked = ''; const fromOffice = e => { try { return new URL(e.senderFrame.url).hostname === HOST; } catch(_){ return false; } };
+ipcMain.handle('lx:winList', async e => { if(!fromOffice(e)) return []; try { return (await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 200 } })).filter(x => x.name && !x.thumbnail.isEmpty()).slice(0, 30).map(x => ({ id: x.id, name: x.name.slice(0, 120), img: x.thumbnail.toDataURL() })); } catch(_){ return []; } });
+ipcMain.handle('lx:winPick', (e, id) => { if(fromOffice(e)) winPicked = String(id || ''); });
 app.whenReady().then(() => {
+  /* 1.0.15 · 스크롤 캡처(SNS 대행 › 참고 자료): 오피스 화면이 부르고, 사람이 방금 고른 창 하나만 넘김. 고르지 않았으면 아무것도 넘기지 않음 */
+  require('electron').session.defaultSession.setDisplayMediaRequestHandler(async (req, cb) => { const id = winPicked; winPicked = ''; try { if(!id || new URL(req.securityOrigin).hostname !== HOST) return cb({}); const t = (await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })).find(x => x.id === id); cb(t ? { video: t } : {}); } catch(_){ cb({}); } });
   Menu.setApplicationMenu(null);
   buildTray(); startWithUpdate(() => { showChat(); autoUpdate(); });
   if(!loadState().asked){ app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); const s = loadState(); s.asked = true; try { fs.writeFileSync(STATE, JSON.stringify(s)); } catch(_){} }   // 처음 설치하면 자동 실행 켬(메뉴에서 끌 수 있음)
